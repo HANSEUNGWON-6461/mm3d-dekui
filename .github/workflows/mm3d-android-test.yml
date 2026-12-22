@@ -1,0 +1,75 @@
+# Experimental: builds the Dekui presentation APK for Android ARM64.
+# Holds no game data; the app asks for the player's own decrypted dump.
+name: Dekui Android (experimental)
+on:
+  push:
+    branches: [android-apk]
+permissions:
+  contents: read
+concurrency:
+  group: mm3d-android-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+          fetch-depth: 0
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - name: Build tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ccache glslang-tools ninja-build
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.3.13750724" "cmake;3.30.3"
+      - name: Qt 6.10.3 (host tools and Android ARM64)
+        run: |
+          pip install aqtinstall==3.3.0
+          aqt install-qt linux desktop 6.10.3 linux_gcc_64 --outputdir "$RUNNER_TEMP/qt" --archives qtbase icu
+          aqt install-qt all_os android 6.10.3 android_arm64_v8a --outputdir "$RUNNER_TEMP/qt" --archives qtbase
+      - name: Keep one signing key, so a newer APK installs over an older one
+        uses: actions/cache@v5
+        with:
+          path: ~/.android/debug.keystore
+          key: dekui-debug-keystore-v1
+      - uses: actions/cache/restore@v5
+        with:
+          path: ~/.cache/ccache
+          key: android-ccache-${{ github.run_id }}
+          restore-keys: android-ccache-
+      - name: Build APK
+        working-directory: src/android
+        run: |
+          mkdir -p ~/.android
+          test -f ~/.android/debug.keystore || keytool -genkeypair -keystore ~/.android/debug.keystore -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          chmod +x gradlew
+          set -o pipefail
+          ./gradlew assembleVanillaRelWithDebInfoLite --stacktrace \
+            -PdekuiPresentation=true \
+            -PdekuiQtRoot="$RUNNER_TEMP/qt/6.10.3/android_arm64_v8a" \
+            -PdekuiQtHost="$RUNNER_TEMP/qt/6.10.3/gcc_64" 2>&1 | tee "$GITHUB_WORKSPACE/android-build.log"
+      - uses: actions/cache/save@v5
+        if: always()
+        with:
+          path: ~/.cache/ccache
+          key: android-ccache-${{ github.run_id }}
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: android-build-log
+          path: android-build.log
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Dekui-Android-arm64
+          path: src/android/app/build/outputs/apk/**/*.apk
+          if-no-files-found: error
