@@ -339,7 +339,8 @@ void Module::UpdatePadCallback(std::uintptr_t user_data, s64 cycles_late) {
         if ((rise < Aim::StockSmoothing || fall < Aim::StockSmoothing) &&
             MM3D::ControlSwap::game_active && !MM3D::overlay_visible.load() &&
             MM3D::NativeMenuRate::scene.load() == MM3D::NativeMenuRate::Scene::Other) {
-            const auto aim = Aim::last_aim_us.load(), now = system.CoreTiming().GetGlobalTimeUs().count();
+            const auto aim = Aim::last_aim_us.load();
+            const auto now = system.CoreTiming().GetGlobalTimeUs().count();
             if (aim >= 0 && now >= aim && now - aim <= 40'000) {
                 circle_pad_x = Aim::CirclePadSample(circle_pad_new_x, circle_pad_x, rise, fall);
                 circle_pad_y = Aim::CirclePadSample(circle_pad_new_y, circle_pad_y, rise, fall);
